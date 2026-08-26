@@ -1,0 +1,12 @@
+__pycache__/
+*.pyc
+
+# Vivado xsim build artifacts
+verilog/**/xsim.dir/
+verilog/**/*.jou
+verilog/**/*.log
+verilog/**/*.pb
+verilog/**/*.wdb
+verilog/**/.Xil/
+verilog/**/dfx_runtime.txt
+*.vvp
