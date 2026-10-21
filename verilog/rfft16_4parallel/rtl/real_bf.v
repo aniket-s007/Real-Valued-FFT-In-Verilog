@@ -12,11 +12,23 @@ module real_bf #(
     output wire signed [WIDTH-1:0] out_diff
 );
 
-    // add/sub or pass through
-    wire signed [WIDTH:0] sum = pass_thru ? in1 : (in1 + in2);
+    wire signed [WIDTH:0] sum  = pass_thru ? in1 : (in1 + in2);
     wire signed [WIDTH:0] diff = pass_thru ? in2 : (in1 - in2);
 
-    assign out_sum = sum[WIDTH:1];
-    assign out_diff = diff[WIDTH:1];
+
+    function signed [WIDTH-1:0] halve_clamp;
+        input signed [WIDTH:0] raw;
+        reg signed [WIDTH-1:0] temp;
+        begin
+            temp = raw[WIDTH:1];
+            if (temp[WIDTH-1] & ~(|temp[WIDTH-2:0]))    //-32768 detected
+                halve_clamp = {1'b1, {(WIDTH-2){1'b0}}, 1'b1};  //changed to -32767
+            else
+                halve_clamp = temp;
+        end
+    endfunction
+
+    assign out_sum  = halve_clamp(sum);
+    assign out_diff = halve_clamp(diff);
 
 endmodule

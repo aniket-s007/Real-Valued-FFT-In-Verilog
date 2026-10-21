@@ -1,29 +1,12 @@
-"""
-RFFT16_DIF_FLOWGRAPH -- 16-point real-input FFT, coded to LOOK like the
-flow graph (Fig. 3, Garrido/Parhi/Grajal, "A Pipelined FFT Architecture
-for Real-Valued Signals," IEEE TCAS-I, 2009).
-
-Plain Python (lists, loops, math) --
-numpy only shows up once, to fetch the reference answer we check against.
-
-Each STAGE below is one vertical slice of that picture: a "top" block of
-rows that stays real, a "bottom" block that gets Eq.(7)'d into a complex
-signal, and -- wherever the figure draws a boxed number -- a twiddle()
-rotation by that box's phi. Note every array here holds only real floats,
-even the "complex" rows (re/im live in separate slots) -- that's the
-figure's own caption: "All edges are real."
-
-Run this file directly to compare against numpy.fft.rfft.
-"""
 import math
 import random
+import numpy as np
 
 N = 16
 
 
 def twiddle(re_in, im_in, phi):
-    """The boxed rotator in the figure: multiply (re_in + j*im_in) by
-    exp(-j*2*pi*phi/N)."""
+    # multiply (re_in + j*im_in) by exp(-j*2*pi*phi/N).
     angle = -2 * math.pi * phi / N
     c, s = math.cos(angle), math.sin(angle)
     re_out = re_in * c - im_in * s
@@ -32,22 +15,16 @@ def twiddle(re_in, im_in, phi):
 
 
 def rfft16_flowgraph(x):
-    """Hand-mapped Fig. 3 flow graph. x is a list of 16 real samples.
-    Returns X = [X_0 .. X_8] (the non-redundant rfft bins) and
-    (s1, s2, s3, s4) = the raw contents of the RAM after each stage
-    (still in hardware/scrambled order, exactly as drawn on the wires
-    in the figure)."""
-    assert len(x) == N
 
-    # ---------------- STAGE 1 : plain real butterfly, rows (i, i+8) ----
-    # No twiddle box anywhere in Stage 1 of the figure -> no rotation here.
+    # STAGE 1 -------------------------------------------- 
+    # plain real butterfly, (i, i+8), no twiddle box 
     s1 = [0.0] * N
     for i in range(8):
         A, B = x[i], x[i + 8]
-        s1[i] = A + B         # rows 0-7  -> feeds another real-FFT half
-        s1[i + 8] = A - B     # rows 8-15 -> feeds the Eq.(7) box next stage
+        s1[i] = A + B         # rows 0-7  
+        s1[i + 8] = A - B     # rows 8-15 
 
-    # ---------------- STAGE 2 -------------------------------------------
+    # STAGE 2 --------------------------------------------
     s2 = [0.0] * N
 
     # rows 0-7 (still real): plain butterfly again, still no rotation box
@@ -65,7 +42,7 @@ def rfft16_flowgraph(x):
         s2[8 + k] = r
         s2[12 + k] = im
 
-    # ---------------- STAGE 3 --------------------------------------------
+    # STAGE 3 --------------------------------------------
     s3 = [0.0] * N
 
     # rows 0-3 (real): plain butterfly, no rotation
@@ -126,26 +103,16 @@ def rfft16_flowgraph(x):
     s4[11], s4[15] = r, im
 
     # ---------------- OUTPUT UNSCRAMBLE ---------------------------------------
-    # The hardware writes bins out of order, and some land at a "virtual" bin
-    # number above N/2 that must be conjugate-folded back onto the real
-    # non-redundant range: X_(N-b) = conj(raw value written at virtual bin b).
-    #
-    # (real-part RAM index, imag-part RAM index or None if purely real, virtual bin)
-    raw_map = [
-        (0, None, 0), (1, None, 8),
-        (2, 3, 4),
-        (4, 6, 2), (5, 7, 10),
-        (8, 12, 1), (9, 13, 9),
-        (10, 14, 5), (11, 15, 13),
-    ]
-
     X = [0j] * (N // 2 + 1)
-    for re_idx, im_idx, vbin in raw_map:
-        val = complex(s4[re_idx], s4[im_idx] if im_idx is not None else 0.0)
-        if vbin <= N // 2:
-            X[vbin] = val
-        else:
-            X[N - vbin] = val.conjugate()
+    X[0] = complex(s4[0], 0.0)
+    X[1] = complex(s4[8], s4[12])
+    X[2] = complex(s4[4], s4[6])
+    X[3] = complex(s4[11], -s4[15])   # Conjugate bin 13, as to match numpy.fft.rfft output
+    X[4] = complex(s4[2], s4[3])
+    X[5] = complex(s4[10], s4[14])
+    X[6] = complex(s4[5], -s4[7])     # Conjugate bin 10
+    X[7] = complex(s4[9], -s4[13])    # Conjugate bin 9
+    X[8] = complex(s4[1], 0.0)
 
     return X, (s1, s2, s3, s4)
 
@@ -156,23 +123,21 @@ def main():
 
     X, stages = rfft16_flowgraph(x)
 
-    import numpy as np
     X_ref = np.fft.rfft(x)   # the "actual" FFT we're checking against
 
-    print("  k |        our flow graph X_k          |           numpy fft(x)              |  abs err")
+    print("  k |        my flow graph X_k          |           numpy fft(x)              |  abs err")
     print("----|-------------------------------------|--------------------------------------|----------")
     for k in range(N // 2 + 1):
         mine, ref = X[k], X_ref[k]
         print(f"{k:3d} | {mine.real:9.5f} {mine.imag:+9.5f}j          "
               f"| {ref.real:9.5f} {ref.imag:+9.5f}j           "
               f"| {abs(mine - ref):.2e}")
-    max_err = max(abs(X[k] - X_ref[k]) for k in range(N // 2 + 1))
+    max_err = 0
+    for k in range(N // 2 + 1):
+        err = abs(X[k] - X_ref[k])
+        if err > max_err:
+            max_err = err
     print(f"\nmax abs error vs numpy.fft.rfft: {max_err:.3e}")
-
-    # Uncomment to see the raw, still-scrambled RAM contents after each stage
-    # (useful for tracing a single wire through the picture):
-    # for name, arr in zip(("s1", "s2", "s3", "s4"), stages):
-    #     print(name, arr)
 
 
 if __name__ == "__main__":

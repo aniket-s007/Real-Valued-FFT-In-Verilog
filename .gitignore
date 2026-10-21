@@ -14,3 +14,4 @@ verilog/rfft16_4parallel/bulk_test/out_B.txt
 verilog/rfft16_4parallel/bulk_test/run_console.txt
 verilog/rfft16_4parallel/bulk_test
 verilog/rfft16_4parallel/pynq
+verilog/rfft16_4parallel/pynq_axis

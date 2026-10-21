@@ -8,8 +8,9 @@
 // architecture's own (deliberately 1/16-attenuated) golden values.
 //
 // The constant-WIDTH pipeline halves once per butterfly column (real_bf.v
-// rounds, halves and clamps; 4 columns) to keep WIDTH constant instead of
-// growing, so its raw output is exactly 1/16 of the true FFT answer. This
+// floor-halves and clamps the one newly-reachable overflow; 4 columns) to
+// keep WIDTH constant instead of growing, so its raw output is exactly
+// 1/16 of the true FFT answer. This
 // testbench multiplies the DUT's output by 16 before comparing, so the
 // numbers here are directly comparable to the unscaled design's error
 // figures (same true-value reference, same scale) -- see PROJECT_LOG.md's
