@@ -4,33 +4,27 @@ model for Salehi, Amirfattahi & Parhi, "Pipelined Architectures for
 Real-Valued FFT and Hermitian-Symmetric IFFT With Real Datapaths," IEEE
 TCAS-II, 2013.
 
-This file follows ONLY the hand-annotated
-"Fig. 3" flow graph and the 4-parallel block-diagram sketch (BF -> BF ->
-W^k -> SW1+2D -> BF -> CSDM -> D+SW1 -> BF, four input lanes x(k),
-x(k+N/4), x(k+N/2), x(k+3N/4)) -- NOT the paper's own printed derivation
-path (its Fig. 2 "regularized" structure and Fig. 7).
+This file models the 4-parallel block diagram (BF -> BF -> W^k ->
+SW1+2D -> BF -> CSDM -> D+SW1 -> BF, four input lanes x(k), x(k+N/4),
+x(k+N/2), x(k+3N/4)), derived directly from the 16-point flow graph
+rather than from the paper's own derivation path (its Fig. 2
+"regularized" structure and Fig. 7).
 
-What the hand-drawn Fig. 3 actually is: its output bin order -- X(0),
-X(8), X(4), X(2), X(10), X(1), X(9), X(5), X(13) -- is an exact match for
-the paper's own Fig. 1, and the paper's text says Fig. 1 is inherited
-unchanged from reference [8] (Garrido/Parhi/Grajal 2009). That's the same
-flow graph already coded and validated bit-exact against numpy.fft.rfft
-in rfft16_dif_flowgraph.py. So rfft16_flowgraph() below reproduces that
-same stage-by-stage dataflow (kept self-contained in this file rather
-than imported, matching this project's existing 2009architecture_N16.py
-pattern), and serves as the ground truth the 4-parallel hardware model is
-checked against.
+The flow graph: its output bin order -- X(0), X(8), X(4), X(2), X(10),
+X(1), X(9), X(5), X(13) -- matches the paper's Fig. 1, which the paper
+inherits unchanged from reference [8] (Garrido/Parhi/Grajal 2009). The
+same flow graph is coded and validated bit-exact against numpy.fft.rfft
+in rfft16_dif_flowgraph.py. rfft16_flowgraph() below reproduces that
+stage-by-stage dataflow (kept self-contained in this file rather than
+imported) and serves as the ground truth the 4-parallel hardware model
+is checked against.
 
 The 4-parallel architecture: with L=4 parallel real samples arriving each
 cycle, N=16 takes 4 cycles (k=0..3) to load. Working out which flow-graph
 operations land in which cycle on which of the diagram's two physical
-lanes reproduces -- operation-for-operation, bit-exact -- the same
-resource schedule already derived and validated in 2009architecture_N16.py
-for this same flow graph. That's expected, not circular: this file just
-relabels that schedule with the 2013 paper's own block names (BF, W^k,
-SW1, CSDM, D/2D delay) and frames it explicitly as 4 streaming lanes
-instead of "a small reused unit," to match the block diagram picture
-instead of the abstract R2/rotator/switch description used there.
+lanes gives the resource schedule modelled below, labelled with the 2013
+paper's own block names (BF, W^k, SW1, CSDM, D/2D delay) and framed
+explicitly as 4 streaming lanes.
 
 A nice cross-check that the mapping is sound: the paper's text singles
 out W^2 (phi=2) as "the only Wk-block in the third stage that needs
@@ -44,7 +38,7 @@ literal two-additions-plus-CSD-constant decomposition the paper
 describes for real hardware), so the comparison against numpy stays
 bit-exact rather than picking up CSD quantization error.
 
-CAVEAT (same one already on 2009architecture_N16.py): SW1's role here is
+CAVEAT: SW1's role here is
 the net ROUTING effect Fig. 5(a) describes (a periodic switch that either
 passes each lane straight through or swaps them), not a cycle-accurate
 model of the diagram's literal 2D/D shift-register depths or mux control
@@ -100,7 +94,7 @@ def sw1(activate, local, upper):
 
 
 # ---------------------------------------------------------------------------
-# Ground truth: the hand-drawn Fig. 3 flow graph, fully parallel (N/2 = 8
+# Ground truth: the 16-point flow graph, fully parallel (N/2 = 8
 # butterflies per stage, no hardware resource limit). Self-contained twin
 # of rfft16_dif_flowgraph.py's rfft16_flowgraph(), kept in this file so it
 # can be cross-checked against the 4-parallel model below without an
@@ -276,8 +270,7 @@ def stage4(s3, verbose=False):
 def unscramble(s4):
     """Hardware writes bins out of order; some land at a 'virtual' bin
     above N/2 that gets conjugate-folded back onto the real, non-
-    redundant range. Same mapping as rfft16_dif_flowgraph.py and
-    2009architecture_N16.py."""
+    redundant range. Same mapping as rfft16_dif_flowgraph.py."""
     raw_map = [
         (0, None, 0), (1, None, 8),
         (2, 3, 4),

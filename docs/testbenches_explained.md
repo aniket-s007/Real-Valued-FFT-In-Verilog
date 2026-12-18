@@ -34,7 +34,7 @@ depth:
 The key design decision covered in this doc is **where step 4's "exact
 expected value" comes from**. Both files now source it the same way:
 hardcoded literal numbers taken verbatim from running the actual Python
-functions in `python/verify/2013architecture_N16_4parallel.py` — not
+functions in `python/models/2013architecture_N16_4parallel.py` — not
 recomputed independently in Verilog. See §4 for why that matters.
 
 ---
@@ -117,7 +117,7 @@ testbench worth being suspicious of.)
 
 **Fix**: `s2_exp[]` is now 16 hardcoded literals (lines 107–114), copied
 verbatim from actually running `stage2(stage1(NOMINAL_X))` in
-`python/verify/2013architecture_N16_4parallel.py` and printed with
+`python/models/2013architecture_N16_4parallel.py` and printed with
 Python's `repr()` (the shortest decimal string guaranteed to round-trip
 to the exact same IEEE-754 double). The DUT is now compared directly
 against Python's own numbers, with zero independent re-derivation.

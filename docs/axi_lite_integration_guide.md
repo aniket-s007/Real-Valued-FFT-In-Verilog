@@ -1,11 +1,11 @@
 # Connecting `top_stage1_stage2_stage3_stage4` to the Zynq PS over AXI4-Lite
 
-A from-scratch, step-by-step guide to doing what `pynq/` already does, but
-written so you build it yourself in the Vivado GUI and understand every
-decision along the way. The already-working files
-(`pynq/rtl/rfft16_axil.v`, `pynq/scripts/build_bitstream.tcl`) are your
-answer key — build your own first, then diff against them if something
-doesn't match.
+A step-by-step guide to wrapping the core in an AXI4-Lite register
+interface and connecting it to the Zynq processing system in the Vivado
+GUI, explaining every decision along the way. A working wrapper, tested
+on a PYNQ-Z2 board, is in `verilog/rfft16_4parallel/axi/rfft16_axil.v`:
+build your own first, then compare against it if something doesn't
+match.
 
 ---
 
@@ -34,7 +34,7 @@ about it drive every decision in this guide:
 2. **It needs `in_valid` gapless for those 4 clocks.** The internal stage
    counters (`stage3`/`stage4`) advance on every active clock; a gap mid-
    frame desyncs them for the *next* frame. This is a known, documented
-   limitation (see `PROJECT_LOG.md`) — the workaround used everywhere in
+   limitation — the workaround used everywhere in
    this project is: **reset the core before every single frame**, not
    just rely on a clean start.
 3. **It has no backpressure.** `out_valid` just pulses when results are
@@ -53,7 +53,7 @@ This is the same translation job regardless of which AXI flavor you pick;
 AXI4-Lite just happens to make "buffer first, feed later" the *only*
 option, because a register write is one word at a time by definition.
 (Compare: AXI4-Stream could, in principle, hand the wrapper 4 words at
-once per beat — see `pynq_axis/` for that version.)
+once per beat.)
 
 ---
 
@@ -377,7 +377,7 @@ AXI bus resets (`s_axi_aresetn`) — the core should never run with a stale
 Per this project's standing rule: validate in simulation before anything
 Vivado-GUI-shaped. Write a testbench that drives `s_axi_*` directly (no
 real AXI master needed — just toggle the handshake signals from the
-testbench, the same way `pynq/tb/tb_rfft16_axil.v` does): write each `IN[]`
+testbench): write each `IN[]`
 register, write `CTRL=1`, poll `STATUS` until `done`, read `OUT[]` back,
 and compare against your Python golden model bit-for-bit. Don't open
 Vivado's IP Integrator until this passes — a bug caught in simulation
@@ -400,8 +400,7 @@ skip the simulation in section 5.)
      `rotator.v`, `switch1.v`, `stage1.v`..`stage4.v`,
      `top_stage1_stage2.v`, `top_stage1_stage2_stage3.v`,
      `top_stage1_stage2_stage3_stage4.v`) plus **exactly one** wrapper file
-     (yours, or `pynq/rtl/rfft16_axil.v`, or `Guide/axi_lite_top.v`; the
-     last two define the same module, so never add both).
+     (yours, or `axi/rfft16_axil.v`).
    - Do not add any testbench.
    - Part: pick the **PYNQ-Z2** board on the Boards tab
      (`tul.com.tw:pynq-z2:part0`, device `xc7z020clg400-1`).
@@ -451,10 +450,8 @@ skip the simulation in section 5.)
     implementation, and bitstream generation in one go — expect several
     minutes. **Check the timing summary before trusting the result**: a
     bitstream that fails timing (negative WNS) still gets written, and
-    will silently misbehave on the board. `build_bitstream.tcl` enforces
-    this with a hard `exit 1` if WNS/WHS are negative — do the same
-    manual check (**Open Implemented Design > Report Timing Summary**)
-    yourself if you're doing this by hand in the GUI.
+    will silently misbehave on the board. Check it yourself with
+    **Open Implemented Design > Report Timing Summary**.
 
 ---
 
@@ -491,11 +488,10 @@ One frame:
 5. Check bit 2 (`err`) — if set, the core timed out; something's wrong
    upstream, not in the data.
 
-`pynq/host/rfft16_sw.py` has the exact bit-accurate Python model to check
-these raw ints against, and `pynq/host/rfft16_pynq.ipynb` shows this
-whole sequence (plus the numpy comparison) already wired up — use it to
-sanity-check your own register addresses once you have a build, before
-assuming a mismatch is an RTL bug rather than an address typo.
+Compare these raw integers with a bit-accurate model of the core (the
+same halving and rounding as the RTL; the output order and the 1/16
+scaling are described in the main README) before assuming a mismatch is
+an RTL bug rather than an address typo.
 
 ---
 
@@ -513,9 +509,8 @@ assuming a mismatch is an RTL bug rather than an address typo.
 - [ ] Reading the `ID` register (`0x0C`) first from Python gives back the
       constant you chose — confirms the address map and connectivity
       before testing any real data.
-- [ ] One full frame round-trip matches `rfft16_sw.py`'s model exactly
+- [ ] One full frame round-trip matches the bit-accurate model exactly
       (not just "close" — bit-exact; any mismatch is a real bug).
 
-If any of these fails, `pynq/rtl/rfft16_axil.v` and
-`pynq/scripts/build_bitstream.tcl` are the known-working reference to diff
-against.
+If any of these fails, compare with the known-working wrapper in
+`verilog/rfft16_4parallel/axi/rfft16_axil.v`.

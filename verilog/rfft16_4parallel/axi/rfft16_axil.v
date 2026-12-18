@@ -1,12 +1,7 @@
 `timescale 1ns/1ps
 
 // rfft16_axil -- AXI4-Lite register wrapper around the 4-parallel RFFT core
-//
-// This is the same file as pynq/rtl/rfft16_axil.v, copied here next to
-// axi_lite_integration_guide.md purely so it's easy to read alongside the
-// guide while you're learning it. If you ever change the real one, this
-// copy will go stale -- pynq/rtl/rfft16_axil.v is always the source of
-// truth (it's the one Vivado actually builds).
+// Tested on a PYNQ-Z2 board. Walkthrough: docs/axi_lite_integration_guide.md
 //
 // 0x00 CTRL    (W)  bit0 = start
 // 0x04 STATUS  (R)  bit0 = done, bit1 = busy, bit2 = timeout

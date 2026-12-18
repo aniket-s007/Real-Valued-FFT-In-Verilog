@@ -1,8 +1,17 @@
 # Stage 2 (`rtl/stage2.v`) — Line-by-Line Explanation
 
+> **Note:** this walkthrough was written for an earlier revision of
+> `rtl/stage2.v`. Since then the stage keeps a constant word width
+> (`WIDTH` in and out, no `IN_WIDTH`), the twiddle width is a separate
+> parameter (`TWIDDLE_WIDTH`), `derive_coef()` simply takes the top
+> `TWIDDLE_WIDTH` bits of each 40-bit constant, and the rotator output is
+> halved with rounding (`halve1`). Line numbers refer to the old file.
+> The dataflow it explains (top butterfly, Eq. (7) sign flip, `W^k`
+> rotator) is unchanged.
+
 Stage 2 is Column 2 ("BF / W^k") of the 4-parallel 16-point RFFT
 architecture. It is the exact hardware twin of `stage2()` in
-`python/2013architecture_N16_4parallel.py`:
+`python/models/2013architecture_N16_4parallel.py`:
 
 ```python
 def stage2(s1):
@@ -75,8 +84,7 @@ localparam signed [MASTER_WIDTH-1:0] COS3_M = 40'sd210382441821, SIN3_M = -40'sd
 - `MASTER_WIDTH = 40` — a fixed, very high precision (much higher than
   any `WIDTH` we'll actually sweep).
 - `COSk_M` / `SINk_M` — `cos(-2*pi*k/16)` and `sin(-2*pi*k/16)` for
-  `k = 0..3`, pre-computed **offline** (in Python, by
-  `python/gen_twiddle_master_4parallel.py`) at `MASTER_WIDTH`-bit
+  `k = 0..3`, pre-computed **offline** (in Python) at `MASTER_WIDTH`-bit
   fixed-point precision and hardcoded here as plain signed integer
   literals — no `real`, no `$cos`/`$sin` anywhere in this file.
 
@@ -233,10 +241,7 @@ an LSB), arithmetic-shifts right by `COEF_WIDTH-1` to bring the result
 back to the input's fractional scale, and saturates to `IN_WIDTH+1`
 bits. This is the **first point of real quantization error** in the
 whole pipeline (Stage 1's adds are exact; a multiply is not) — see
-`rotator.v`'s own header comment for the full derivation. It isn't
-re-explained line-by-line here since the ask was specifically about
-`stage2.v`; ask for a `rotator_explained.md` if you want the same
-treatment for it.
+`rotator.v` for the multiply itself.
 
 ---
 
@@ -268,7 +273,7 @@ they are outside Vivado's synthesizable subset (per UG901). Every
 other file in this pipeline can get away with "just simulate it," but
 the ROM in this file specifically cannot, if the design is ever meant
 to go through `synth_design`. So the trigonometry is done exactly
-once, offline, in `python/gen_twiddle_master_4parallel.py`, at a fixed
+once, offline, in Python, at a fixed
 high precision (`MASTER_WIDTH` = 40 bits), and the results are baked
 in here as plain signed integer literals. Nothing in `stage2.v` itself
 needs `real` math anymore.

@@ -13,9 +13,8 @@
 // 1/16 of the true FFT answer. This
 // testbench multiplies the DUT's output by 16 before comparing, so the
 // numbers here are directly comparable to the unscaled design's error
-// figures (same true-value reference, same scale) -- see PROJECT_LOG.md's
-// 2026-09-22 and 2026-09-25 entries for why a raw, unscaled comparison
-// between designs is misleading.
+// figures (same true-value reference, same scale); a raw, unscaled
+// comparison between designs would be misleading.
 //
 // Same fixed 16-sample real test frame as every other testbench in this
 // project. s4_exp[] is python's own unquantized
@@ -133,7 +132,7 @@ module tb_top_stage1_stage2_stage3_stage4;
         in_valid = 0;
         repeat (14) @(negedge clk);
 
-        $display("\n idx  |        x[idx]        | top(s1..s4)*32 output|   true FFT expected  |       abs err        | pass?");
+        $display("\n idx  |        x[idx]        | top(s1..s4)*16 output|   true FFT expected  |       abs err        | pass?");
         $display("------|----------------------|----------------------|----------------------|----------------------|------");
         max_err = 0.0;
         // x16 amplifies the pipeline's own quantization noise by the same

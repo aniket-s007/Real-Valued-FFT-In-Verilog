@@ -84,7 +84,7 @@ module tb_stage1;
 
     // exact expected s1[] -- WIDTH-bit fixed-point, floor-halve-by-1 (no
     // rounding, no clamp) applied at stage1's output register (see
-    // real_bf.v); matches pynq/host/rfft16_sw.py's bf().
+    // real_bf.v).
     initial begin
         for (i = 0; i < 16; i = i + 1)
             x_mem[i] = to_fixed(x_real[i]);

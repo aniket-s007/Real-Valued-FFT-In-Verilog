@@ -47,10 +47,12 @@
 STAGE     ?= top1234
 BUILD_DIR := log
 
-# So xvlog/xelab/xsim resolve even when Vivado's bin dir isn't on the
-# system/terminal PATH -- prepend it here rather than relying on shell setup.
-VIVADO_BIN  := F:\Vivado\2025.1\Vivado\bin
+# xvlog/xelab/xsim must be on PATH, or give Vivado's bin folder here or in
+# the environment, e.g. make VIVADO_BIN=C:/Xilinx/Vivado/2025.1/bin
+VIVADO_BIN ?=
+ifneq ($(strip $(VIVADO_BIN)),)
 export PATH := $(VIVADO_BIN);$(PATH)
+endif
 
 SOURCES_1    := ../rtl/real_bf.v ../rtl/stage1.v ../tb/tb_stage1.v
 SOURCES_2    := ../rtl/real_bf.v ../rtl/rotator.v ../rtl/stage1.v ../rtl/stage2.v ../tb/tb_stage2.v

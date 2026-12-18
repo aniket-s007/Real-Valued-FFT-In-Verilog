@@ -1,142 +1,139 @@
-# Real_FFT — A 4-Parallel Pipelined Real-Valued FFT, in Verilog
+# Real-Valued FFT in Verilog: 16-point, 4-parallel, pipelined
 
-**Hardware for the FFT of real-valued signals — derived from an IEEE paper, validated bit-exact in Python, and built stage by stage in synthesizable Verilog.**
+![HDL](https://img.shields.io/badge/HDL-Verilog-blue)
+![Tools](https://img.shields.io/badge/Tools-Xilinx%20Vivado-red)
+![License](https://img.shields.io/badge/License-MIT-green)
 
-![HDL](https://img.shields.io/badge/HDL-Verilog---blue)
-![Golden Model](https://img.shields.io/badge/Golden%20Model-Python-yellow)
-![Simulated with](https://img.shields.io/badge/Simulated%20with-Xilinx%20Vivado-red)
-![Status](https://img.shields.io/badge/Status-Stage%204%20of%204-orange)
+A Verilog implementation of the 4-parallel pipelined real-valued FFT (RFFT) architecture of
+Salehi, Amirfattahi and Parhi [1], for a 16-point transform.
 
----
+Most signals that hardware processes (audio, sensor samples, image pixels) are real numbers. A
+general complex FFT spends about half of its arithmetic on the redundant half of a real signal's
+spectrum. A real-valued FFT architecture avoids that work: every wire in this core carries one
+real number, and only the non-redundant outputs (bins 0 to 8) are computed.
 
-Most FFT cores are built for complex input and then pointed at real-valued data anyway — throwing away roughly half the arithmetic they do, because a real signal's spectrum is Hermitian-symmetric and half the output is redundant. This repo builds a **real FFT (RFFT)** core that never does that wasted work in the first place: real datapaths, real butterflies, no unnecessary complex multipliers, following a real IEEE architecture paper column-by-column from block diagram to working RTL.
+## Features
 
-Every stage exists twice before it's trusted: once as a plain Python function checked against a floating-point reference, and once as fixed-point Verilog checked bit-exact (or within a stated tolerance) against that same Python output in a self-checking testbench. Nothing gets written in HDL on faith.
+- 16-point FFT of real input, **4 samples per clock** (one 16-sample frame every 4 clocks), fully pipelined
+- Real datapaths only, following the paper's architecture stage by stage
+- Constant word width through the pipeline: each butterfly stage halves its result, so the output is the FFT scaled by 1/16
+- Parameterised data width (`WIDTH`) and twiddle-factor width (`TWIDDLE_WIDTH`)
+- Self-checking testbench for every stage and for the full pipeline, against a Python model
+- AXI4-Lite wrapper for Zynq, tested on a PYNQ-Z2 board
 
-## Table of Contents
-
-- [What is FFT and Why Real-Valued FFT](#what-is-fft-and-why-real-valued-fft)
-- [The Journey From Paper to Pipeline](#the-journey-from-paper-to-pipeline)
-- [The 2013 4-Parallel Architecture](#the-2013-4-parallel-architecture)
-  - [Stage by Stage](#stage-by-stage)
-  - [Resource Count](#resource-count)
-- [Repository Structure](#repository-structure)
-- [Validation Methodology](#validation-methodology)
-  - [Debugging Highlights](#debugging-highlights)
-- [Getting Started](#getting-started)
-- [Roadmap](#roadmap)
-- [References](#references)
-
-## What is FFT and Why Real-Valued FFT
-
-The **Fast Fourier Transform (FFT)** turns a signal in time into its frequency spectrum — the operation underneath spectrum analyzers, communications receivers, audio/image compression, radar, and condition monitoring. The standard FFT is built for *complex* input and produces *complex* output.
-
-Most real-world signals — a microphone, an accelerometer, a voltage sense line — are purely **real**-valued. Feed a real signal into a complex FFT and its output spectrum comes out **Hermitian-symmetric**: the upper half is just the mirror image (conjugate) of the lower half. A general-purpose complex FFT has no way to know that in advance, so it computes both halves anyway — roughly double the butterflies, rotators, and memory that are actually needed.
-
-A **Real FFT (RFFT)** architecture is built knowing the input is real from the start, so it can restructure the flow graph — pushing twiddle factors around, splitting complex datapaths into separate real and imaginary ones — to eliminate that redundant half before it's ever computed. That's a genuinely different, more resource-efficient hardware design, not just a complex FFT with half the outputs thrown away afterward. It's exactly the kind of thing that matters in power- and area-constrained hardware: biomedical signal processing and communications front-ends all run FFTs on real-valued samples, all day, on a budget.
-
-## The Journey From Paper to Pipeline
-
-This project didn't start with the architecture it ends on. It started with **Garrido, Parhi & Grajal's 2009 paper**, *"A Pipelined FFT Architecture for Real-Valued Signals"* [2] — read closely enough to re-derive and model its algorithm directly in Python (`python/PaperImpl2009WithoutClass.py`, `python/2009architecture_N16.py`, `python/rfft16_dif_flowgraph.py`), stage by stage, cross-checked against `numpy.fft.rfft`, purely to build a real, working understanding of *how* a pipelined RFFT architecture is actually put together — the flow-graph transformations, the switch/delay shuffling, the resource-sharing tricks. No hardware was built from it; it was the training ground.
-
-That understanding is what made **Salehi, Amirfattahi & Parhi's 2013 paper**, *"Pipelined Architectures for Real-Valued FFT and Hermitian-Symmetric IFFT With Real Datapaths"* [1], approachable as an actual hardware project: a 4-parallel, N=16, real-datapath-only pipelined RFFT. That 2013 architecture is what this repository implements in Verilog — the real deliverable, built column-by-column, one paper-figure stage at a time. The plan for later stages is to circle back and **optimize this architecture for efficiency** once it's functionally complete, the same way a first correctness-focused pass is normally followed by a resource-focused one.
-
-## The 2013 4-Parallel Architecture
+## Architecture
 
 <p align="center">
-  <img src="docs/images/fig7_4parallel_architecture.png" alt="Fig. 7 -- Four-parallel pipelined architecture for 16-point DIF radix-2 RFFT" width="820">
+  <img src="docs/images/fig7_4parallel_architecture.png" alt="Four-parallel pipelined architecture for the 16-point radix-2 RFFT" width="820">
 </p>
-<p align="center"><sub>Fig. 7 from Salehi, Amirfattahi &amp; Parhi (2013) [1] — the exact architecture this repository implements.</sub></p>
+<p align="center"><sub>Fig. 7 of [1]: the architecture implemented here. © IEEE, reproduced for reference.</sub></p>
 
-The architecture streams **4 real samples per clock cycle** through 4 pipeline columns, each built from the same three primitives: a real **BF** (butterfly) box that either adds/subtracts two reals or passes a real/imaginary pair straight through depending on a mode bit, a shared **Wᵏ** twiddle-rotator box, and **SW1** switches with delay lines that reshuffle samples in time so a handful of physical boxes can be reused across the whole 16-point frame instead of instantiating one box per flow-graph node.
+The core is built from three primitives: a real butterfly (`real_bf.v`), a twiddle-factor
+rotator (`rotator.v`) and a 2×2 switch (`switch1.v`). Each pipeline stage is one column of the
+figure and one Verilog file.
 
-### Stage by Stage
+| Stage | File | What it does | Hardware |
+|---|---|---|---|
+| 1 | `stage1.v` | Butterflies on samples N/2 apart | 2 butterflies |
+| 2 | `stage2.v` | Butterfly on the sum lane; sign flip (Eq. 7 of [1]) and twiddle W<sup>k</sup> on the difference lane | 1 butterfly, 1 rotator |
+| 3 | `stage3.v` | Reordering with switches and 2-clock delays, two butterflies, twiddle W<sup>2</sup> | 2 butterflies, 3 switches, 1 rotator |
+| 4 | `stage4.v` | Reordering with switches and 1-clock delays, final butterflies | 2 butterflies, 2 switches |
 
-| Stage | Paper column | What happens | Hardware | Status |
-|---|---|---|---|---|
-| **1** | BF, BF | Two real butterflies split the incoming 4-sample set into sum/difference pairs across two lanes | 2 × BF | ✅ Built & verified |
-| **2** | BF / Wᵏ | One more BF combines the two *sum* outputs; Eq.(7)'s sign-flip + the shared rotator combine the two *diff* outputs | 1 × BF + 1 × rotator (Wᵏ) | ✅ Built & verified |
-| **3** | SW1+2D, BF, Wᵏ/CSDM | A shuffle network (switches + 2-deep delay lines) reorders live and 2-/4-cycle-old taps before they hit two more BFs and the shared rotator's Wᵏ=W² slot | 2 × BF + 1 × rotator (shared) + 3 × SW1 + 4 × 2-delay elements | ✅ Built & verified |
-| **4** | SW1+D, BF | Final shallower shuffle (1-cycle delays) feeding the closing butterflies that produce X(k) | 2 × BF +  2 × SW1 + 4 × 1-delay elements | ✅ Built & verified |
+The paper realises the W<sup>2</sup> multiplication in stage 3 with a canonical-signed-digit
+multiplier (CSDM). This implementation uses a general rotator there.
 
 <p align="center">
-  <img src="docs/images/fig7_stage2_3_boundary.png" alt="Fig. 7 detail -- Stage 2/3 boundary shuffle network" width="390">
-  <img src="docs/images/fig7_stage3_4_boundary.png" alt="Fig. 7 detail -- Stage 3/4 boundary and CSDM merge" width="390">
+  <img src="docs/images/fig7_stage2_3_boundary.png" alt="Stage 2 to 3 reordering network" width="390">
+  <img src="docs/images/fig7_stage3_4_boundary.png" alt="Stage 3 to 4 reordering network" width="390">
 </p>
-<p align="center"><sub>Zoomed detail from Fig. 7 [1]: the Stage 2→3 shuffle network (left) and the Stage 3→4 CSDM merge (right) — this is the part worth zooming in on, see <a href="#debugging-highlights">Debugging Highlights</a> below.</sub></p>
+<p align="center"><sub>Details of Fig. 7 [1]: the reordering networks between stages 2 and 3 (left) and stages 3 and 4 (right). © IEEE.</sub></p>
 
-Each `stageN.v` corresponds to exactly one paper column; cross-stage wiring lives in dedicated `topN_M.v` structural link modules (e.g. `top_stage1_stage2_stage3.v`), so any single stage can still be unit-tested by driving its ports directly.
+## Interface
 
-### Resource Count
+Top module: `top_stage1_stage2_stage3_stage4` (`verilog/rfft16_4parallel/rtl/`).
 
-The paper's whole point is that a 4-parallel architecture needs only **one** physical rotator no matter how many twiddle factors the algorithm calls for, and only as many switches as there are genuine timing collisions — not one box per flow-graph node. Stages 1–3 already hit that: a single shared `rotator.v` instance serves every twiddle multiply across both Stage 2 and Stage 3, and Stage 3 needs exactly 3 `switch1` instances + 4 delay elements to match Fig. 6's own worked example, not the naive "one switch per candidate input" count.
+| Port | Direction | Description |
+|---|---|---|
+| `clk` | in | Clock |
+| `rst_n` | in | Active-low synchronous reset |
+| `in_valid` | in | High while a frame is being loaded |
+| `x_k`, `x_k_n4`, `x_k_n2`, `x_k_3n4` | in | Samples x(k), x(k+4), x(k+8), x(k+12), signed `WIDTH`-bit |
+| `out_valid` | out | High while results are output |
+| `s4_p0` … `s4_p3` | out | Four results per clock, signed `WIDTH`-bit |
 
-The Wᵏ=W² slot in Stage 3 is currently a full fixed-point multiplier (`rotator.v`), where the paper notes it could instead be a canonical-signed-digit multiplier (CSDM) — a cheaper, multiplier-free implementation. That's a concrete target for the planned efficiency pass, not an oversight.
+| Parameter | Default | Description |
+|---|---|---|
+| `WIDTH` | 16 | Data width in bits (two's complement, fixed point) |
+| `TWIDDLE_WIDTH` | `WIDTH` | Twiddle-factor width in bits |
 
-## Repository Structure
+**Timing**
+- A frame x[0..15] is loaded on 4 consecutive clocks with `in_valid` high: on clock k (k = 0 to 3), the inputs are x[k], x[k+4], x[k+8] and x[k+12].
+- Frames can follow each other back to back. If there is an idle clock between two frames, reset the core before the next frame.
+- The 16 outputs per frame are the real and imaginary parts of bins 0 to 8 (bins 0 and 8 are real), scaled by 1/16, in the architecture's own order. `unscramble()` in `python/models/2013architecture_N16_4parallel.py` maps them to bin order.
+
+## Results
+
+Synthesis on a Zynq-7020 (`xc7z020clg400-1`) with Vivado 2025.1, out of context, after place and
+route, with `WIDTH = 16`, `TWIDDLE_WIDTH = 14` and registered inputs and outputs:
+
+| LUT | FF | DSP | BRAM | Maximum clock (timing analysis) | Throughput |
+|---|---|---|---|---|---|
+| 414 | 576 | 8 | 0 | 79.2 MHz | 4 real samples per clock (317 MS/s at 79.2 MHz) |
+
+**On hardware:** run on a PYNQ-Z2 board at 66.7 MHz through the AXI4-Lite wrapper, with 304 test frames.
+Worst-case error against `numpy.fft.rfft` (inputs in [−1, 1), error at full FFT scale) for each twiddle width:
+
+| Twiddle bits | 16 | 14 | 12 | 10 | 8 | 6 | 4 |
+|---|---|---|---|---|---|---|---|
+| Worst error | 0.0013 | 0.0018 | 0.0045 | 0.018 | 0.074 | 0.31 | 1.30 |
+
+The core used 8 DSP blocks at every width from 16 down to 6 bits.
+
+## Repository layout
 
 ```
-Real_FFT/
-├── verilog/
-│   └── rfft16_4parallel/        # the hardware project: 2013 4-parallel N=16 RFFT
-│       ├── rtl/                 # synthesizable Verilog: real_bf, rotator, switch1, stage1-3, top-level links
-│       ├── tb/                  # self-checking testbenches, one per stage + structural links
-│       └── Makefile              # make STAGE=1 / 2 / 3 / top12 / top123 / timed
-├── python/                      # golden models + verification
-│   ├── 2013architecture_N16_4parallel.py   # reference algorithm this Verilog implements
-│   ├── verify/                              # bit-exact schedule derivation/verification scripts
-│   ├── 2009architecture_N16.py              # 2009 paper, modeled in Python only (see "The Journey")
-│   ├── PaperImpl2009WithoutClass.py         # "
-│   └── rfft16_dif_flowgraph.py              # "
-└── docs/images/                  # figures referenced in this README
+docs/                        guides and figures
+python/models/               Python models of the architecture
+verilog/rfft16_4parallel/
+    rtl/                     synthesisable core
+    tb/                      self-checking testbenches
+    axi/                     AXI4-Lite wrapper for Zynq
+    Makefile                 runs the testbenches in the Vivado simulator
 ```
 
-## Validation Methodology
+## Getting started
 
-Nothing gets ported to Verilog before it's proven correct in software:
+**Simulation** needs Vivado's simulator (`xvlog`, `xelab`, `xsim`) and GNU Make. The Makefile is written for Windows.
 
-1. **Derive & validate in Python first.** Each stage is written as a plain Python function against the paper's equations, checked against a floating-point reference (`numpy.fft.rfft` or the previous stage's own validated output) before any RTL exists.
-2. **Port to fixed-point Verilog.** Each `stageN.v` is an explicit hardware twin of its Python counterpart — same variable names, same structure, comments cross-referencing the exact Python lines it mirrors.
-3. **Self-checking testbenches.** Every `tb_stageN.v` streams a fixed test vector through the DUT and compares its output against golden values generated by the *same* validated Python model — not re-derived by hand a second time, which is exactly where transcription bugs like to hide.
-4. **Full regression after every change.** All Makefile targets (`STAGE=1/2/3/top12/top123/timed`) are re-run after any RTL edit; an unchanged error figure across a structural refactor is itself evidence the refactor was value-preserving, not just "it still compiles."
-
-### Debugging Highlights
-
-Two real bugs this process actually caught, worth calling out because neither would have shown up from just reading the code:
-
-> **The `cos(0) = +1.0` fixed-point trap.** In signed Q1.(W−1) fixed point, the maximum representable value is `1 − 2⁻⁽ᵂ⁻¹⁾` — exactly `+1.0` has no representation and silently wraps to `−1.0` in two's complement if you don't catch it. Caught by testing `rotator.v` standalone, *before* `stage2.v` (its first caller) was even written, and fixed by explicitly clamping that one coefficient to the maximum representable value instead of letting it wrap.
-
-> **The Stage 3 shuffle topology.** An early version of `stage3.v` reached bit-exact agreement with the golden model using 5 switches and a delay-line arrangement that put both of one signal's delays *before* its switch. It worked — and was still wrong: cross-checked against Fig. 6's own worked numeric example, the paper's actual topology needs each switch sandwiched *between* two 2-deep delays, using exactly 3 switches total. The fix was hand-traced cycle-by-cycle before touching code, then applied — full regression re-run afterward showed *identical* error figures to the broken version, which is precisely what proves a topology fix changed the wiring, not the answer.
-
-## Getting Started
-
-Requires **Xilinx Vivado** (`xvlog`/`xelab`/`xsim` — the Makefile assumes `F:\Vivado\2025.1\Vivado\bin`; edit `VIVADO_BIN` at the top of the Makefile if yours lives elsewhere) and **Python 3** with `numpy` for the golden models.
-
-```bash
+```
 cd verilog/rfft16_4parallel
-
-make STAGE=1        # Stage 1 self-checking testbench
-make STAGE=2        # Stage 1 -> 2
-make STAGE=3        # Stage 1 -> 2 -> 3 (current default)
-make STAGE=top123   # same pipeline via the structural top-level link module
-make STAGE=timed    # simple explicit-timeline testbench, easiest to read against a waveform
-make STAGE=3 wave   # open the same run in the xsim GUI
+make                        # full pipeline (STAGE=top1234, the default)
+make STAGE=1                # one stage: 1, 2, 3, 4, top12, top123, top1234pe or timed
+make STAGE=3 wave           # same run, opened in the waveform viewer
+make VIVADO_BIN=C:/Xilinx/Vivado/2025.1/bin   # if Vivado is not on PATH
 ```
 
-```bash
-# regenerate / inspect the golden models and derived constants
-python python/2013architecture_N16_4parallel.py
-python python/verify/gen_stage34_schedule.py         # derives + verifies the Stage 3/4 schedule bit-exact
-python python/gen_twiddle_master_4parallel.py         # regenerates the fixed-point twiddle constants stage2.v/stage3.v hardcode
+Each testbench compares the core's output with values from the Python model and prints PASS or FAIL.
+
+**Python models** (need `numpy`):
+
+```
+python python/models/2013architecture_N16_4parallel.py   # 4-parallel schedule vs flow graph vs numpy
+python python/models/rfft16_dif_flowgraph.py             # flow graph [2] vs numpy
 ```
 
-## Roadmap
+## Documentation
 
-- [ ] **Stage 4** — the final shuffle + closing butterfly stage; not yet started.
-- [ ] **Efficiency optimization pass** on the 4-parallel architecture once it's functionally complete (e.g. replacing Stage 3's shared multiplier with the paper's proposed CSDM for the W² slot).
-- [ ] **Real Vivado synthesis numbers** (LUT/FF/DSP, Fmax) for this architecture, once all 4 stages exist.
+- [AXI4-Lite integration guide](docs/axi_lite_integration_guide.md): connecting the core to the Zynq processor
+- [Stage 2 walkthrough](docs/stage2_explained.md): stage 2, line by line (written for an earlier revision)
+- [Testbench walkthrough](docs/testbenches_explained.md): how the testbenches check the core (written for an earlier revision)
 
 ## References
 
-1. S. A. Salehi, R. Amirfattahi, and K. K. Parhi, "Pipelined Architectures for Real-Valued FFT and Hermitian-Symmetric IFFT With Real Datapaths," *IEEE Transactions on Circuits and Systems II: Express Briefs*, vol. 60, no. 8, pp. 507–511, Aug. 2013. — **the paper this repository implements in Verilog.**
-2. M. Garrido, K. K. Parhi, and J. Grajal, "A Pipelined FFT Architecture for Real-Valued Signals," *IEEE Transactions on Circuits and Systems I: Regular Papers*, vol. 56, no. 12, pp. 2634–2643, Dec. 2009. — studied first and modeled in Python only (see [The Journey](#the-journey-from-paper-to-pipeline)), to build the understanding that made [1] approachable as a hardware project.
+1. S. A. Salehi, R. Amirfattahi and K. K. Parhi, "Pipelined Architectures for Real-Valued FFT and Hermitian-Symmetric IFFT With Real Datapaths," *IEEE Transactions on Circuits and Systems II: Express Briefs*, vol. 60, no. 8, pp. 507–511, 2013. doi: [10.1109/TCSII.2013.2268411](https://doi.org/10.1109/TCSII.2013.2268411)
+2. M. Garrido, K. K. Parhi and J. Grajal, "A Pipelined FFT Architecture for Real-Valued Signals," *IEEE Transactions on Circuits and Systems I: Regular Papers*, vol. 56, no. 12, pp. 2634–2643, 2009. doi: [10.1109/TCSI.2009.2017125](https://doi.org/10.1109/TCSI.2009.2017125)
+
+## License
+
+The code is released under the [MIT License](LICENSE). The figures in `docs/images/` are taken
+from [1], are © IEEE, and are not covered by the MIT License.

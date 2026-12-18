@@ -95,8 +95,7 @@ module tb_stage2;
     integer i, k;
 
     // exact expected s2[] -- WIDTH-bit fixed-point (floor-halve-by-1, no
-    // rounding, at both stage1's and stage2's output register); matches
-    // pynq/host/rfft16_sw.py's bf().
+    // rounding, at both stage1's and stage2's output register).
     initial begin
         for (i = 0; i < 16; i = i + 1)
             x_mem[i] = to_fixed(x_real[i]);

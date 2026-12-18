@@ -100,7 +100,7 @@ module tb_stage3;
     // exact expected s3[] -- WIDTH-bit fixed-point (every real_bf.v in
     // stage3 floor-halves by 1 bit, no rounding, no clamp; the rotator
     // that follows is unit gain, so every port carries exactly one
-    // halving -- see real_bf.v and pynq/host/rfft16_sw.py's bf()).
+    // halving -- see real_bf.v).
     initial begin
         for (i = 0; i < 16; i = i + 1)
             x_mem[i] = to_fixed(x_real[i]);
