@@ -98,6 +98,7 @@ verilog/rfft16_4parallel/
     rtl/                     synthesisable core
     tb/                      self-checking testbenches
     axi/                     AXI4-Lite wrapper for Zynq
+    pynq/                    PYNQ-Z2 board test: notebook, bitstream, build script
     Makefile                 runs the testbenches in the Vivado simulator
 ```
 
@@ -122,8 +123,13 @@ python python/models/2013architecture_N16_4parallel.py   # 4-parallel schedule v
 python python/models/rfft16_dif_flowgraph.py             # flow graph [2] vs numpy
 ```
 
+**On a PYNQ-Z2 board:** copy the bitstream, its `.hwh` file, the notebook and `rfft16_sw.py` from
+[`verilog/rfft16_4parallel/pynq/`](verilog/rfft16_4parallel/pynq/README.md) to the board and run the notebook.
+It compares the hardware with a bit-accurate model and with `numpy`. No Vivado needed.
+
 ## Documentation
 
+- [PYNQ-Z2 board test](verilog/rfft16_4parallel/pynq/README.md): running the FFT on the board and reading the results
 - [AXI4-Lite integration guide](docs/axi_lite_integration_guide.md): connecting the core to the Zynq processor
 - [Stage 2 walkthrough](docs/stage2_explained.md): stage 2, line by line (written for an earlier revision)
 - [Testbench walkthrough](docs/testbenches_explained.md): how the testbenches check the core (written for an earlier revision)

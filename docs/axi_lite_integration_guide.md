@@ -513,4 +513,5 @@ an RTL bug rather than an address typo.
       (not just "close" — bit-exact; any mismatch is a real bug).
 
 If any of these fails, compare with the known-working wrapper in
-`verilog/rfft16_4parallel/axi/rfft16_axil.v`.
+`verilog/rfft16_4parallel/axi/rfft16_axil.v`, and with the ready-made
+testbench, build script and notebook in `verilog/rfft16_4parallel/pynq/`.

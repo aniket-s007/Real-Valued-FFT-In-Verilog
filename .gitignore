@@ -8,6 +8,12 @@ xsim.dir/
 *.wdb
 *.vvp
 webtalk*
+*.rpt
+build/
+
+# Copied next to the bitstream by pynq/scripts/build_bitstream.tcl
+verilog/rfft16_4parallel/pynq/deploy/*.py
+verilog/rfft16_4parallel/pynq/deploy/*.ipynb
 
 # Python
 __pycache__/
